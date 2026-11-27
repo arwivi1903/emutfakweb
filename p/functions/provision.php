@@ -435,6 +435,8 @@ if (!function_exists('provision_admin_pdo')) {
 
         } catch (Throwable $e) {
             error_log('[provision] Başarısız (' . $newDbName . '): ' . $e->getMessage());
+            // YEREL TANI (23.11.2026): asıl hata nedenini logs/ altına da yaz; iş bitince bu satırı kaldır.
+            @file_put_contents(__DIR__ . '/../../logs/provision_hata.txt', date('c') . ' ' . $newDbName . ': ' . $e->getMessage() . ' | dump:' . @file_get_contents('/tmp/prolyn_dump_err.log') . ' | imp:' . @file_get_contents('/tmp/prolyn_imp_err.log') . "\n", FILE_APPEND);
             // GERİ ALMA: kullanıcı ve DB'yi temizle
             try {
                 if ($cpanelMode) {
