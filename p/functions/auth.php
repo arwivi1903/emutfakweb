@@ -15,6 +15,10 @@ function admin_login_rate_limit_check(int $limit = 5, int $windowSeconds = 900):
     if (!is_dir($dir)) {
         @mkdir($dir, 0770, true);
     }
+    // Klasör git'te yok (.gitignore) → FTP'de .htaccess atlanabilir; web'den okunmasın diye kendimiz yazarız
+    if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
     $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
     $file = $dir . '/login_' . md5($ip) . '.json';
     $now = time();
@@ -29,6 +33,89 @@ function admin_login_rate_limit_check(int $limit = 5, int $windowSeconds = 900):
     $hits[] = $now;
     @file_put_contents($file, json_encode($hits), LOCK_EX);
     return true;
+}
+
+/**
+ * Genel amaçlı dosya tabanlı rate-limit (kayan pencere). $bucket işlem adı, $key sınırlanan
+ * değerdir (IP, e-posta...). Anahtar hash'lenir; dosya adına ham değer yazılmaz.
+ * true = izin verildi (hak tüketildi), false = limit aşıldı.
+ */
+function panel_rate_limit_check(string $bucket, string $key, int $limit, int $windowSeconds): bool
+{
+    $dir = __DIR__ . '/../config/rate_limit';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0770, true);
+    }
+    // Klasör git'te yok (.gitignore) → FTP'de .htaccess atlanabilir; web'den okunmasın diye kendimiz yazarız
+    if (is_dir($dir) && !is_file($dir . '/.htaccess')) {
+        @file_put_contents($dir . '/.htaccess', "Require all denied\n");
+    }
+    $file = $dir . '/' . preg_replace('/[^a-z0-9_]/i', '', $bucket) . '_' . md5(mb_strtolower($key)) . '.json';
+    $now = time();
+    $fp = @fopen($file, 'c+');
+    if (!$fp) {
+        return true; // dosya yazılamıyorsa servisi kilitleme (hata günlüğe düşer)
+    }
+    flock($fp, LOCK_EX);
+    $hits = json_decode((string) stream_get_contents($fp), true) ?: [];
+    $hits = array_values(array_filter($hits, static fn($t) => ($now - (int) $t) < $windowSeconds));
+    $ok = count($hits) < $limit;
+    if ($ok) {
+        $hits[] = $now;
+    }
+    ftruncate($fp, 0);
+    rewind($fp);
+    fwrite($fp, json_encode($hits));
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $ok;
+}
+
+/**
+ * Rate-limit kilidi açılana kadar kalan saniye (kilitli değilse 0).
+ * Kayan pencere: en eski denemenin süresi dolunca bir hak boşalır.
+ */
+function admin_login_rate_limit_wait(int $limit = 5, int $windowSeconds = 900): int
+{
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $file = __DIR__ . '/../config/rate_limit/login_' . md5($ip) . '.json';
+    if (!is_readable($file)) {
+        return 0;
+    }
+    $now = time();
+    $hits = json_decode((string) @file_get_contents($file), true) ?: [];
+    $hits = array_values(array_filter($hits, static fn($t) => ($now - (int) $t) < $windowSeconds));
+    if (count($hits) < $limit) {
+        return 0;
+    }
+    sort($hits);
+    // Limitin altına inmek için en eski (count-limit+1). kaydın düşmesi gerekir
+    $oldest = (int) $hits[count($hits) - $limit];
+    return max(1, $oldest + $windowSeconds - $now);
+}
+
+/**
+ * Giriş denemesini giris_denemeleri tablosuna yazar (Giriş Denemeleri sayfası bu tabloyu okur).
+ * status: success | failed | blocked. Şifre ASLA yazılmaz. Hata girişi engellemez.
+ */
+function admin_login_attempt_log($db, string $email, string $status, ?string $reason = null): void
+{
+    try {
+        $db->Insert(
+            'INSERT INTO giris_denemeleri (email, attempt_type, ip_address, user_agent, status, failure_reason, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())',
+            [
+                mb_substr($email, 0, 190),
+                'admin',
+                $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
+                mb_substr($_SERVER['HTTP_USER_AGENT'] ?? 'Unknown', 0, 255),
+                $status,
+                $reason,
+            ]
+        );
+    } catch (Throwable $e) {
+        error_log('admin_login_attempt_log: ' . $e->getMessage());
+    }
 }
 
 // Güvenli oturum başlatma (cookie parametreleri ile)

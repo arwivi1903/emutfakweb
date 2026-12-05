@@ -108,7 +108,6 @@ $sbMenu = [
         ['href' => 'settings/admins.php', 'baslik' => 'Yöneticiler'],
         ['href' => 'settings/roles.php', 'baslik' => 'Roller ve Yetkiler'],
         ['href' => 'settings/password_reset.php', 'baslik' => 'Şifre Talepleri', 'rozet' => 'sifreTalep', 'rozetRenk' => 'warning'],
-        ['href' => 'settings/api_keys.php', 'baslik' => 'API Anahtarları'],
     ]],
     ['baslik' => 'E-posta', 'ikon' => ['sms', 2], 'alt' => [
         ['href' => 'dist/apps/settings/general.php', 'baslik' => 'Mail Ayarları (SMTP)'],
@@ -120,7 +119,6 @@ $sbMenu = [
     ['bolum' => 'İzleme ve Kayıtlar'],
     ['baslik' => 'Denetim ve Güvenlik', 'ikon' => ['shield-search', 3], 'alt' => [
         ['href' => 'settings/logs.php', 'baslik' => 'Yönetici Logları'],
-        ['href' => 'logs/audit.php', 'baslik' => 'Denetim Logları'],
         ['href' => 'logs/login_attempts.php', 'baslik' => 'Giriş Denemeleri'],
         ['href' => 'logs/sessions.php', 'baslik' => 'Aktif Oturumlar'],
         ['href' => 'logs/password_resets.php', 'baslik' => 'Şifre Sıfırlama Logları', 'rozet' => 'sifreToken', 'rozetRenk' => 'secondary'],
@@ -129,16 +127,10 @@ $sbMenu = [
     ['baslik' => 'Sistem ve Bakım', 'ikon' => ['setting-2', 2], 'alt' => [
         ['href' => 'logs/system_errors.php', 'baslik' => 'Sistem Hataları'],
         ['href' => 'logs/php_error_logs.php', 'baslik' => 'PHP Hata Dosyaları'],
-        ['href' => 'logs/system_events.php', 'baslik' => 'Sistem Olayları'],
-        ['href' => 'logs/maintenance.php', 'baslik' => 'Bakım Logları'],
-        ['href' => 'logs/activity.php', 'baslik' => 'Aktivite Logları'],
-        ['href' => 'logs/user_activity.php', 'baslik' => 'Kullanıcı Aktiviteleri'],
     ]],
-    ['baslik' => 'Bildirim ve Webhook', 'ikon' => ['notification-status', 4], 'alt' => [
+    ['baslik' => 'Bildirimler', 'ikon' => ['notification-status', 4], 'alt' => [
         ['href' => 'logs/notifications.php', 'baslik' => 'Uygulama Bildirimleri'],
         ['href' => 'logs/notification_queue.php', 'baslik' => 'Bildirim Kuyruğu'],
-        ['href' => 'logs/webhooks.php', 'baslik' => 'Webhook Tanımları'],
-        ['href' => 'logs/webhook_logs.php', 'baslik' => 'Webhook İstek Geçmişi'],
     ]],
 ];
 
@@ -161,7 +153,7 @@ $sbIzin = [
 ];
 foreach (['website/seo.php', 'website/form_security.php', 'website/features.php', 'website/modules.php', 'website/module_form.php',
           'website/blog.php', 'website/blog_form.php', 'website/blog_sil.php', 'website/videos.php', 'website/video_form.php',
-          'website/video_sil.php', 'settings/package_features.php', 'settings/api_keys.php', 'dist/apps/settings/general.php',
+          'website/video_sil.php', 'settings/package_features.php', 'dist/apps/settings/general.php',
           'settings/email_templates.php', 'settings/email_queue.php', 'settings/files.php', 'settings/logs.php',
           'settings/logs_archive.php'] as $sbYol) { $sbIzin[$sbYol] = 'manage_settings'; }
 foreach (['activity', 'audit', 'login_attempts', 'maintenance', 'notification_queue', 'notifications', 'password_resets',

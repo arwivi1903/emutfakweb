@@ -33,6 +33,12 @@ $__tik = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L1
                 <?php endforeach; ?>
             </tr>
             <tr>
+                <th scope="row">Kullanıcı grupları</th>
+                <?php foreach ($packages as $pk): ?>
+                <td><span class="pk-hucre deger"><?= htmlspecialchars(prolynweb_grup_metni($pk)) ?></span></td>
+                <?php endforeach; ?>
+            </tr>
+            <tr>
                 <th scope="row">Destek</th>
                 <?php foreach ($packages as $pk): ?>
                 <td><span class="pk-hucre deger"><?= htmlspecialchars($__destekAd[$pk['support'] ?? 'email'] ?? 'Teknik destek') ?><?= !empty($pk['support_hours']) ? ' · ' . (int)$pk['support_hours'] . ' sa.' : '' ?></span></td>

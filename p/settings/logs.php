@@ -301,6 +301,11 @@ $logs = $db->getRows("
 <?php require_once __DIR__ . '/../config/footer.php'; ?>
 
 <script>
+// Log değerleri kullanıcı girdisi içerebilir: innerHTML'e yazmadan önce HTML-escape et (XSS)
+function escHtml(v) {
+    return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
 document.addEventListener('click', function(ev) {
     const btn = ev.target.closest('.view-log-details');
     if (!btn) return;
@@ -314,12 +319,12 @@ document.addEventListener('click', function(ev) {
             if (oldValStr && oldValStr.trim() !== '') {
                 const oldObj = JSON.parse(oldValStr);
                 html += '<h5 class="mb-3 text-danger">Eski Değerler</h5>';
-                html += '<div class="bg-light-danger p-4 rounded mb-6"><pre class="mb-0" style="white-space: pre-wrap;">' + JSON.stringify(oldObj, null, 2) + '</pre></div>';
+                html += '<div class="bg-light-danger p-4 rounded mb-6"><pre class="mb-0" style="white-space: pre-wrap;">' + escHtml(JSON.stringify(oldObj, null, 2)) + '</pre></div>';
             }
         } catch(e) {
             if (oldValStr) {
                 html += '<h5 class="mb-3 text-danger">Eski Değerler</h5>';
-                html += '<div class="bg-light-danger p-4 rounded mb-6"><pre class="mb-0" style="white-space: pre-wrap;">' + oldValStr + '</pre></div>';
+                html += '<div class="bg-light-danger p-4 rounded mb-6"><pre class="mb-0" style="white-space: pre-wrap;">' + escHtml(oldValStr) + '</pre></div>';
             }
         }
 
@@ -327,12 +332,12 @@ document.addEventListener('click', function(ev) {
             if (newValStr && newValStr.trim() !== '') {
                 const newObj = JSON.parse(newValStr);
                 html += '<h5 class="mb-3 text-success">Yeni Değerler</h5>';
-                html += '<div class="bg-light-success p-4 rounded"><pre class="mb-0" style="white-space: pre-wrap;">' + JSON.stringify(newObj, null, 2) + '</pre></div>';
+                html += '<div class="bg-light-success p-4 rounded"><pre class="mb-0" style="white-space: pre-wrap;">' + escHtml(JSON.stringify(newObj, null, 2)) + '</pre></div>';
             }
         } catch(e) {
             if (newValStr) {
                 html += '<h5 class="mb-3 text-success">Yeni Değerler</h5>';
-                html += '<div class="bg-light-success p-4 rounded"><pre class="mb-0" style="white-space: pre-wrap;">' + newValStr + '</pre></div>';
+                html += '<div class="bg-light-success p-4 rounded"><pre class="mb-0" style="white-space: pre-wrap;">' + escHtml(newValStr) + '</pre></div>';
             }
         }
         

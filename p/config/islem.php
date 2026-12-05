@@ -27,6 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 // Kaba kuvvet (brute-force) koruması: IP başına deneme sınırı
 if (!admin_login_rate_limit_check((int) prolynweb_env('ADMIN_LOGIN_RATE_LIMIT', 5))) {
     xlogSimple('LOGIN', 'Rate limit aşıldı: ' . ($_SERVER['REMOTE_ADDR'] ?? '-'));
+    admin_login_attempt_log($db, trim($_POST['email'] ?? ''), 'blocked', 'rate_limit');
     header("Location: {$loginUrl}?islem=rate_limit", true, 302);
     exit;
 }

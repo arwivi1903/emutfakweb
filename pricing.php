@@ -23,13 +23,13 @@ foreach ($packages as $pk) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <?php require __DIR__ . '/partials/tema_head.php'; ?>
     <title><?php echo htmlspecialchars($appSettings['seo_title'] ?? 'Prolyn - Yeni Nesil Bulut ERP Sistemi'); ?> - Fiyatlandırma</title>
-    <meta name="description" content="<?php echo htmlspecialchars('Prolyn ERP fiyatlandırma planları: Basic, Pro ve Enterprise paketlerini karşılaştırın, işletmenize uygun bulut ERP paketini seçin.'); ?>">
+    <meta name="description" content="<?php echo htmlspecialchars('Prolyn ERP fiyatlandırma planları: Başlangıç, Profesyonel ve Kurumsal paketlerini karşılaştırın, işletmenize uygun bulut ERP paketini seçin.'); ?>">
     <meta name="keywords" content="<?php echo htmlspecialchars($appSettings['seo_keywords'] ?? 'erp, bulut erp, crm, ön muhasebe, ik'); ?>">
     <link rel="canonical" href="<?php echo htmlspecialchars(prolynweb_current_url()); ?>">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="<?php echo htmlspecialchars($appSettings['site_name'] ?? 'Prolyn ERP'); ?>">
     <meta property="og:title" content="<?php echo htmlspecialchars($appSettings['seo_title'] ?? 'Prolyn - Yeni Nesil Bulut ERP Sistemi'); ?> - Fiyatlandırma">
-    <meta property="og:description" content="<?php echo htmlspecialchars('Prolyn ERP fiyatlandırma planları: Basic, Pro ve Enterprise paketlerini karşılaştırın, işletmenize uygun bulut ERP paketini seçin.'); ?>">
+    <meta property="og:description" content="<?php echo htmlspecialchars('Prolyn ERP fiyatlandırma planları: Başlangıç, Profesyonel ve Kurumsal paketlerini karşılaştırın, işletmenize uygun bulut ERP paketini seçin.'); ?>">
     <meta property="og:url" content="<?php echo htmlspecialchars(prolynweb_current_url()); ?>">
     <meta name="twitter:card" content="summary_large_image">
     <link rel="icon" href="p/dist/logo/favicon.ico" sizes="any" />
@@ -158,11 +158,11 @@ foreach ($packages as $pk) {
                                     <ul class="check-list list-unstyled d-flex flex-column mb-10">
                                         <li>
                                             <i class="ki-duotone ki-check-circle"></i>
-                                            <span><strong class="text-white"><?php echo $pkg['max_users'] > 0 ? $pkg['max_users'] : 'Sınırsız'; ?></strong> Kullanıcı Kapasitesi</span>
+                                            <span><strong class="text-white"><?php echo $pkg['max_users'] > 0 ? $pkg['max_users'] : 'Sınırsız'; ?></strong> Kullanıcı<br><small class="text-gray-500"><?php echo htmlspecialchars(prolynweb_grup_metni($pkg)); ?></small></span>
                                         </li>
                                         <li>
                                             <i class="ki-duotone ki-check-circle"></i>
-                                            <span><strong class="text-white"><?php echo $pkg['max_branches'] > 0 ? $pkg['max_branches'] : 'Sınırsız'; ?></strong> Şube Desteği</span>
+                                            <span><strong class="text-white"><?php echo $pkg['max_branches'] > 0 ? $pkg['max_branches'] : 'Sınırsız'; ?></strong> Şube</span>
                                         </li>
                                         <?php
                                             $modAd = ['core'=>'Kullanıcı Yönetimi','customer'=>'Müşteri','commercial'=>'Ticari Müşteri','appointment'=>'Randevu','current_account'=>'Cari Takip','inventory'=>'Ürün Yönetimi','accounting'=>'Ön Muhasebe','invoice'=>'Fatura','contract'=>'Sözleşme','reports'=>'Raporlar','planning'=>'Planlama & İmalat','bank'=>'Banka','statistics'=>'İstatistik'];
@@ -205,6 +205,43 @@ foreach ($packages as $pk) {
                     <?php require __DIR__ . '/partials/paket_matris.php'; ?>
                     <p class="pk-alt-not">"Kısmen", o bölümün bir kısmının pakette bulunduğunu gösterir. Her modülün ne yaptığını <a href="moduller.php" style="color:var(--pw-link);text-decoration:underline">Modül Detayları</a> sayfasında okuyabilirsiniz. 30 gün boyunca seçtiğiniz paketi ücretsiz deneyebilirsiniz.</p>
                 </div>
+
+                <?php $ekLimit = prolynweb_ek_limit_ucretleri($pdo ?? null); ?>
+                <?php if ($ekLimit['kullanici'] > 0 || $ekLimit['sube'] > 0): ?>
+                <div class="mt-15" id="limit-artisi">
+                    <h2 class="bolum-baslik" style="font-size:1.8rem">Limit Artışı</h2>
+                    <p class="bolum-giris mb-8">Paketinizde tanımlı limitler aşılırsa ek kullanıcı veya ek şube hakkı satın alabilirsiniz. Ücretlere KDV dahildir.</p>
+                    <div class="row g-6 justify-content-center">
+                        <?php if ($ekLimit['kullanici'] > 0): ?>
+                        <div class="col-md-5 col-lg-4">
+                            <div class="glass-card h-100 p-8 text-center">
+                                <div class="fw-bold text-gray-400 mb-3">Ek Kullanıcı</div>
+                                <div class="d-flex align-items-end justify-content-center">
+                                    <span class="fs-3 fw-bold text-gray-500 me-1 mb-1">₺</span>
+                                    <span class="fs-2hx fw-bolder text-white"><?php echo prolynweb_tl($ekLimit['kullanici']); ?></span>
+                                    <span class="fs-6 fw-bold text-gray-500 ms-2 mb-2">/ YIL</span>
+                                </div>
+                                <div class="text-gray-500 fs-7 mt-2">Her ek kullanıcı için</div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                        <?php if ($ekLimit['sube'] > 0): ?>
+                        <div class="col-md-5 col-lg-4">
+                            <div class="glass-card h-100 p-8 text-center">
+                                <div class="fw-bold text-gray-400 mb-3">Ek Şube</div>
+                                <div class="d-flex align-items-end justify-content-center">
+                                    <span class="fs-3 fw-bold text-gray-500 me-1 mb-1">₺</span>
+                                    <span class="fs-2hx fw-bolder text-white"><?php echo prolynweb_tl($ekLimit['sube']); ?></span>
+                                    <span class="fs-6 fw-bold text-gray-500 ms-2 mb-2">/ YIL</span>
+                                </div>
+                                <div class="text-gray-500 fs-7 mt-2">Her ek şube için</div>
+                            </div>
+                        </div>
+                        <?php endif; ?>
+                    </div>
+                    <p class="pk-alt-not">Ek kullanıcılar da paketinizde izinli kullanıcı gruplarından açılır.</p>
+                </div>
+                <?php endif; ?>
 
                 <p class="text-center text-gray-400 fs-6 mt-12 mb-0">
                     Belirtilen fiyatlara %20 KDV dahildir. Farklı bir ihtiyacınız varsa

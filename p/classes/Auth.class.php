@@ -173,6 +173,7 @@ class Auth
     }
 
     private function logLoginFailure($reason, $identifier, $extra = null, $adminId = null) {
+        admin_login_attempt_log($this->db, (string) $identifier, 'failed', (string) $reason);
         xlog(
             'GIRIS_BASARISIZ', 
             [
@@ -192,6 +193,7 @@ class Auth
     }
 
     private function logLoginSuccess($admin, $activeSource) {
+        admin_login_attempt_log($this->db, (string) ($admin->email ?? ''), 'success');
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
         
         // Son giriş bilgisini güncelle

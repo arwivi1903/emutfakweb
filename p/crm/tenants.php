@@ -25,51 +25,8 @@ require_once '../config/header.php';
 Auth::requireModule('manage_tenants');
 require_once '../config/sidebar.php';
 
-// Kurum Ekle / Düzenle
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
-    if ($_POST['action'] === 'save_tenant') {
-        $customer_id    = isset($_POST['customer_id']) ? (int)$_POST['customer_id'] : 0;
-        $company_name   = trim($_POST['company_name']);
-        $company_email  = trim($_POST['company_email']);
-        $company_phone  = trim($_POST['company_phone']);
-        $industry       = trim($_POST['industry']);
-        $status         = $_POST['status'] ?? 'active';
-        $trial_end_date = !empty($_POST['trial_end_date']) ? date('Y-m-d', strtotime($_POST['trial_end_date'])) : null;
-        
-        $musteri_paketi = trim($_POST['musteri_paketi'] ?? '');
-        $contact_person = trim($_POST['contact_person'] ?? '');
-        $tax_office = trim($_POST['tax_office'] ?? '');
-        $tax_number = trim($_POST['tax_number'] ?? '');
-        $billing_address = trim($_POST['billing_address'] ?? '');
-        $account_manager_id = !empty($_POST['account_manager_id']) ? (int)$_POST['account_manager_id'] : null;
-        $tenant_alias = trim($_POST['tenant_alias'] ?? '');
-        $sozlesme_bitis_tarihi = !empty($_POST['sozlesme_bitis_tarihi']) ? date('Y-m-d', strtotime($_POST['sozlesme_bitis_tarihi'])) : null;
-        
-        // database_name kasıtlı olarak $_POST'tan okunmuyor: kiracının bağlandığı
-        // veritabanı adı sadece provisioning akışıyla (tenant_form.php) belirlenir,
-        // aksi halde bir yönetici bu alanı değiştirerek kiracıyı başka bir
-        // veritabanına (potansiyel olarak başka bir kiracının verisine) yönlendirebilir.
-        if ($customer_id > 0) {
-            $db->Update("
-                UPDATE kurumlar
-                SET company_name=?, company_email=?, company_phone=?, industry=?, status=?, trial_end_date=?,
-                    musteri_paketi=?, contact_person=?, tax_office=?, tax_number=?, billing_address=?, account_manager_id=?, tenant_alias=?, sozlesme_bitis_tarihi=?
-                WHERE customer_id=?
-            ", [$company_name, $company_email, $company_phone, $industry, $status, $trial_end_date,
-                $musteri_paketi, $contact_person, $tax_office, $tax_number, $billing_address, $account_manager_id, $tenant_alias, $sozlesme_bitis_tarihi, $customer_id]);
-        } else {
-            $db->Insert("
-                INSERT INTO kurumlar
-                (company_name, company_email, company_phone, industry, status, trial_end_date,
-                 musteri_paketi, contact_person, tax_office, tax_number, billing_address, account_manager_id, tenant_alias, sozlesme_bitis_tarihi)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ", [$company_name, $company_email, $company_phone, $industry, $status, $trial_end_date,
-                $musteri_paketi, $contact_person, $tax_office, $tax_number, $billing_address, $account_manager_id, $tenant_alias, $sozlesme_bitis_tarihi]);
-        }
-        echo "<script>window.location.href='crm/tenants.php?success=saved';</script>";
-        exit;
-    }
-}
+// NOT: Kurum ekleme/düzenleme yalnızca tenant_form.php üzerinden yapılır (provisioning + doğrulamalar orada).
+// Bu sayfa yalnızca listeler; burada POST işleyicisi bilerek YOK (eski, doğrulamasız save_tenant kaldırıldı).
 
 // Kurum Listesini Çek
 $tenants = $db->getRowsAssoc("SELECT k.*, y.full_name as account_manager_name 

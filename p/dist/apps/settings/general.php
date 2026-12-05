@@ -72,7 +72,7 @@ $action = (string)($_POST['action'] ?? '');
 /* ESKİ HATA: yalnızca UPDATE yapılıyordu; satırı olmayan anahtarlar sessizce atlanıyordu.
    Artık izinli anahtarlar UPSERT ediliyor. site_name sistem_ayarlari ile de eşitlenir. */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'save_settings') {
-    $izinli = array_merge(array_keys($requiredMailSettings), ['site_name', 'currency', 'trial_period_days']);
+    $izinli = array_merge(array_keys($requiredMailSettings), ['site_name']);
     $degerler = [];
     foreach ($izinli as $key) {
         if (!array_key_exists($key, $_POST)) continue;
@@ -100,6 +100,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $action === 'save_settings') {
     if ($kayit_hata === '') {
         try {
             foreach ($degerler as $key => $value) {
+                // site_name TEK kaynak: sistem_ayarlari (web sitesi okur). Burada tekrar yazılmaz.
+                if ($key === 'site_name') { continue; }
                 $db->Update("INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?)
                              ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)", [$key, $value]);
             }
@@ -154,12 +156,11 @@ foreach ($settings as $s) {
         $config[$s['setting_key']] = $s['setting_value'];
     }
 }
-if (empty($config['site_name'])) {
+{   // site_name yalnızca sistem_ayarlari'ndan okunur (mükerrer kayıt kaldırıldı)
     try {
         $config['site_name'] = (string)$db->getColumn("SELECT setting_value FROM sistem_ayarlari WHERE setting_key = 'site_name'");
     } catch (Throwable $e) { $config['site_name'] = ''; }
 }
-if (!isset($config['currency']) || $config['currency'] === '') $config['currency'] = 'TRY';
 $h = static fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
 $v = static fn(string $k, string $d = '') => $h($config[$k] ?? $d);
 $doluMu = static fn(string $k) => trim((string)($config[$k] ?? '')) !== '';
@@ -189,8 +190,6 @@ $inp = 'form-control form-control-lg form-control-solid';
                         <div class="card-header border-0"><div class="card-title m-0"><h3 class="fw-bold m-0">Sistem Ayarları</h3></div></div>
                         <div class="card-body border-top p-9">
                             <?= $alan('Site Adı', '<input type="text" name="site_name" class="' . $inp . '" value="' . $v('site_name') . '" required>') ?>
-                            <?= $alan('Para Birimi', '<input type="text" name="currency" class="' . $inp . '" value="' . $v('currency', 'TRY') . '" required>') ?>
-                            <?= $alan('Deneme Süresi (Gün)', '<input type="number" min="0" name="trial_period_days" class="' . $inp . '" value="' . $v('trial_period_days', '30') . '">') ?>
                         </div>
                     </div>
 

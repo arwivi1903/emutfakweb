@@ -25,6 +25,60 @@ function prolynweb_modul_adlari(): array
     ];
 }
 
+/**
+ * Prolyn kullanıcı grupları (prolyn/functions/check_permission.php ROLE_* sabitleriyle aynı numaralar).
+ * Pakete "izinli kullanıcı grubu" tanımlanır; boş liste = tüm gruplar.
+ */
+function prolynweb_grup_adlari(): array
+{
+    return [
+        1 => 'Yönetici', 2 => 'Satış', 3 => 'Depo', 4 => 'Montaj Ustası',
+        5 => 'Genel Kontrol', 6 => 'Muhasebe', 7 => 'Planlama', 8 => 'İmalathane',
+    ];
+}
+
+/** Paketin izinli gruplarını insan okuyabilir metne çevirir ("Yönetici · Satış · Montaj Ustası"). */
+function prolynweb_grup_metni(array $paket): string
+{
+    $ids = array_map('intval', (array)($paket['groups'] ?? []));
+    if (!$ids) {
+        return 'Tüm kullanıcı grupları';
+    }
+    $adlar = prolynweb_grup_adlari();
+    $liste = [];
+    foreach ($ids as $id) {
+        if (isset($adlar[$id])) { $liste[] = $adlar[$id]; }
+    }
+    return $liste ? implode(' · ', $liste) : 'Tüm kullanıcı grupları';
+}
+
+/**
+ * Limit artışı (ek kullanıcı / ek şube) yıllık ücretleri, KDV dahil.
+ * Kaynak: sistem_ayarlari (ek_kullanici_ucret_yillik, ek_sube_ucret_yillik); panelde Paketler sayfasından girilir.
+ * Değer girilmemişse (0) vitrinde "Limit Artışı" bölümü gösterilmez.
+ */
+function prolynweb_ek_limit_ucretleri(?PDO $pdo = null): array
+{
+    $ek = prolynweb_onbellek_oku('ek_limit');
+    if (is_array($ek) && isset($ek['kullanici'], $ek['sube'])) {
+        return ['kullanici' => (float)$ek['kullanici'], 'sube' => (float)$ek['sube']];
+    }
+    $ek = ['kullanici' => 0.0, 'sube' => 0.0];
+    try {
+        $pdo = $pdo ?? prolynweb_baglan();
+        $st = $pdo->query("SELECT setting_key, setting_value FROM sistem_ayarlari WHERE setting_key IN ('ek_kullanici_ucret_yillik', 'ek_sube_ucret_yillik')");
+        foreach ($st->fetchAll() as $r) {
+            $v = max(0.0, (float)str_replace(',', '.', (string)$r['setting_value']));
+            if ($r['setting_key'] === 'ek_kullanici_ucret_yillik') { $ek['kullanici'] = $v; }
+            if ($r['setting_key'] === 'ek_sube_ucret_yillik')      { $ek['sube'] = $v; }
+        }
+        prolynweb_onbellek_yaz('ek_limit', $ek);
+    } catch (Throwable $e) {
+        error_log('[prolynweb] ek limit ucretleri okunamadi: ' . $e->getMessage());
+    }
+    return $ek;
+}
+
 function prolynweb_paketler(?PDO $pdo = null): array
 {
     // 1) Önbellek (5 dk). Doluysa veritabanına hiç gidilmez.
@@ -50,6 +104,7 @@ function prolynweb_paketler(?PDO $pdo = null): array
                 'price_monthly'   => (float)($r['price'] ?? 0),
                 'max_users'       => (int)($r['max_total_users'] ?? 0),
                 'max_branches'    => (int)($r['max_branches'] ?? 0),
+                'groups'          => array_values(array_filter(array_map('intval', json_decode((string)($r['allowed_user_groups'] ?? '[]'), true) ?: []))),
                 'yearly_discount' => array_key_exists('yillik_indirim', $r) ? (int)$r['yillik_indirim'] : VARSAYILAN_YILLIK_INDIRIM,
             ];
         }
@@ -82,6 +137,7 @@ function prolynweb_paketler(?PDO $pdo = null): array
         'enterprise' => 'Büyük ölçekli firmalar için tam donanımlı, sınırsız çözüm.',
     ];
     foreach ($paketler as $i => $pk) {
+        if (!isset($paketler[$i]['groups'])) { $paketler[$i]['groups'] = []; }   // eski önbellek/yedek: kısıtsız
         if ($pk['description'] === '') {
             $paketler[$i]['description'] = $varsayilanAciklama[$pk['code']] ?? '';
         }

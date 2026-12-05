@@ -24,6 +24,19 @@ if (!in_array($accountType, ['admin', 'customer'], true) || $identifier === '') 
     exit;
 }
 
+// Oran sınırı: aynı IP 15 dk'da en çok 3 talep, aynı hesap/kullanıcı adı saatte en çok 2 talep.
+// Sınır aşılırsa kullanıcıya YİNE aynı "talep alındı" yanıtı verilir (hesap var/yok sızdırılmaz),
+// ancak veritabanına yazılmaz, yöneticilere bildirim/mail üretilmez.
+$ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+if (
+    !panel_rate_limit_check('pwreq_ip', $ip, 3, 900)
+    || !panel_rate_limit_check('pwreq_id', $accountType . '|' . $identifier . '|' . $companyEmail, 2, 3600)
+) {
+    error_log('[PASSWORD_REQUEST] rate limit: ' . $ip);
+    header('Location: ' . prolynweb_panel_url('login.php') . '?islem=talep_ok', true, 302);
+    exit;
+}
+
 $created = false;
 $requestEmail = '';
 $tenantName = '';

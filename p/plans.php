@@ -32,6 +32,7 @@ $allModules = [
     'statistics'      => 'İstatistik ve Analiz'
 ];
 
+$modulKaynagi = 'yedek';   // 'db' = app_modules (TEK KAYNAK, Prolyn uygulaması da buradan okur) | 'yedek' = yukarıdaki sabit liste
 try {
     $dbModules = $db->getRowsAssoc("SELECT module_key, module_name FROM app_modules WHERE status = 1 ORDER BY id ASC");
     if (!empty($dbModules)) {
@@ -40,10 +41,15 @@ try {
             $tmp[$m['module_key']] = $m['module_name'];
         }
         $allModules = $tmp;
+        $modulKaynagi = 'db';
     }
 } catch (Throwable $e) {
     // app_modules yoksa statik liste kullanilir
 }
+
+/* Prolyn kullanıcı grupları (prolyn/functions/check_permission.php ROLE_* ile aynı numaralar).
+   Pakete izinli grup seçilmezse = tüm gruplar. */
+$tumGruplar = [1 => 'Yönetici', 2 => 'Satış', 3 => 'Depo', 4 => 'Montaj Ustası', 5 => 'Genel Kontrol', 6 => 'Muhasebe', 7 => 'Planlama', 8 => 'İmalathane'];
 
 /**
  * Sema guvencesi: paket limitleri icin gereken kolonlar yoksa eklenir.
@@ -56,6 +62,7 @@ foreach ([
     'max_total_users' => "INT NOT NULL DEFAULT 0 COMMENT '0 = sinirsiz'",
     'max_branches'    => "INT NOT NULL DEFAULT 0 COMMENT '0 = sinirsiz'",
     'yillik_indirim'  => "INT NOT NULL DEFAULT 10 COMMENT 'Yillik odemede uygulanacak indirim yuzdesi'",
+    'allowed_user_groups' => "TEXT NULL COMMENT 'JSON: pakette acilabilecek kullanici grup ID listesi; bos = tum gruplar'",
 ] as $kolon => $tanim) {
     try {
         $var = $db->getRowsAssoc("SHOW COLUMNS FROM paket_ozellikleri LIKE '{$kolon}'");
@@ -78,13 +85,52 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $plan_display_name = trim($_POST['plan_display_name']);
         $price = (float)$_POST['price'];
         
+        if ($price < 0) { $price = 0; }
         if ($plan_name && $plan_display_name) {
-            $db->Insert("INSERT IGNORE INTO paket_ozellikleri (plan_name, plan_display_name, price, allowed_modules) VALUES (?, ?, ?, '[]')", [$plan_name, $plan_display_name, $price]);
+            // INSERT IGNORE aynı kodlu paketi sessizce yutuyordu ve "eklendi" deniyordu
+            $varMi = $db->getRowAssoc("SELECT feature_id FROM paket_ozellikleri WHERE plan_name = ?", [$plan_name]);
+            if ($varMi) {
+                $_SESSION['plans_error'] = ["'{$plan_name}' kodlu paket zaten var; yeni paket eklenmedi."];
+                echo "<script>window.location.href='plans.php?success=partial';</script>";
+                exit;
+            }
+            // Yeni pakette en az 'core' modülü bulunur (her pakette vardır)
+            $db->Insert("INSERT INTO paket_ozellikleri (plan_name, plan_display_name, price, allowed_modules) VALUES (?, ?, ?, ?)",
+                [$plan_name, mb_substr($plan_display_name, 0, 100), $price, json_encode(['core'])]);
             echo "<script>window.location.href='plans.php?success=added';</script>";
             exit;
         }
     }
     
+    if (isset($_POST['action']) && $_POST['action'] === 'update_ek_limit') {
+        checkCSRF();
+        // Yıllık, KDV dahil TL. Boş/0 = vitrinde "Limit Artışı" kartı gösterilmez.
+        $ekAlanlar = ['ek_kullanici_ucret_yillik' => 'Ek kullanıcı yıllık ücreti (KDV dahil)', 'ek_sube_ucret_yillik' => 'Ek şube yıllık ücreti (KDV dahil)'];
+        $ekHata = [];
+        foreach ($ekAlanlar as $ak => $acik) {
+            $ham = trim((string)($_POST[$ak] ?? ''));
+            $ham = str_replace(['.', ' '], '', $ham);       // 7.200 → 7200
+            $ham = str_replace(',', '.', $ham);             // 7200,50 → 7200.50
+            $deger = ($ham === '' || !is_numeric($ham)) ? 0.0 : max(0.0, min(10000000.0, (float)$ham));
+            $db->Insert(
+                "INSERT INTO sistem_ayarlari (setting_key, setting_value, setting_type, category, description, is_public, updated_at)
+                 VALUES (?, ?, 'string', 'pricing', ?, 1, NOW())
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), category = 'pricing', is_public = 1, updated_at = NOW()",
+                [$ak, (string)(int)round($deger), $acik]
+            );
+            // Yazdıktan sonra geri oku ($db->Insert istisnaları yutabilir)
+            $oku = $db->getRowAssoc("SELECT setting_value FROM sistem_ayarlari WHERE setting_key = ?", [$ak]);
+            if (!$oku || (int)$oku['setting_value'] !== (int)round($deger)) { $ekHata[] = "{$acik} yazılamadı."; }
+        }
+        if ($ekHata) {
+            $_SESSION['plans_error'] = $ekHata;
+            echo "<script>window.location.href='plans.php?success=partial';</script>";
+            exit;
+        }
+        echo "<script>window.location.href='plans.php?success=eklimit';</script>";
+        exit;
+    }
+
     if (isset($_POST['action']) && $_POST['action'] === 'update_matrix') {
         checkCSRF();
 
@@ -93,6 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $max_branches = $_POST['max_branches'] ?? [];
         $yil_indirim  = $_POST['yillik_indirim'] ?? [];
         $modules      = $_POST['modules'] ?? [];
+        $groups       = $_POST['groups'] ?? [];
 
         /**
          * NOT: $db->Update() istisnalari yutup 0 dondurur. Eskiden bu blok
@@ -101,10 +148,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
          * oldugunu saniyordu. Artik YAZDIKTAN SONRA GERI OKUYUP dogruluyoruz.
          */
         $istenen = [];
-        $all_plans = $db->getRowsAssoc("SELECT plan_name FROM paket_ozellikleri");
+        $all_plans = $db->getRowsAssoc("SELECT plan_name, allowed_modules, allowed_user_groups FROM paket_ozellikleri");
         foreach($all_plans as $p) {
             $p_name   = $p['plan_name'];
-            $p_price  = (float)($prices[$p_name] ?? 0);
+            // Form açıkken eklenen/formda olmayan pakete DOKUNMA (eskiden fiyatı 0, modülleri boş yazılıyordu)
+            if (!isset($prices[$p_name])) { continue; }
+            $p_price  = max(0.0, (float)($prices[$p_name] ?? 0));
             $p_max    = (int)($max_users[$p_name] ?? 0);
             $p_branch = (int)($max_branches[$p_name] ?? 0);
             $p_yil    = (int)($yil_indirim[$p_name] ?? 0);
@@ -114,7 +163,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($p_yil > 100)  { $p_yil = 100; }
             $p_mods  = $modules[$p_name] ?? [];
             if (!is_array($p_mods)) { $p_mods = []; }
-            $json_mods = json_encode(array_values($p_mods), JSON_UNESCAPED_UNICODE);
+            // İstemciden gelen anahtarlar yalnızca bilinen modüllerle sınırlanır (sıfır güven)
+            $p_mods = array_values(array_intersect(array_map('strval', $p_mods), array_keys($allModules)));
+            // Listede GÖSTERİLMEYEN (pasif/tanımsız) modüller kayıtlıysa silinmez, korunur
+            $eskiMods = json_decode((string)($p['allowed_modules'] ?? '[]'), true);
+            if (is_array($eskiMods)) {
+                foreach ($eskiMods as $em) {
+                    if (is_string($em) && !isset($allModules[$em])) { $p_mods[] = $em; }
+                }
+            }
+            // 'core' her pakette bulunur (Sistem ve Kullanıcı Yönetimi); işaretlenmese de çıkarılmaz
+            if (isset($allModules['core'])) { $p_mods[] = 'core'; }
+            $json_mods = json_encode(array_values(array_unique($p_mods)), JSON_UNESCAPED_UNICODE);
+
+            // İzinli kullanıcı grupları: yalnızca bilinen grup numaraları kabul edilir (sıfır güven).
+            // Listede GÖSTERİLMEYEN (özel) grup numaraları kayıtlıysa silinmez, korunur.
+            $p_gr = $groups[$p_name] ?? [];
+            if (!is_array($p_gr)) { $p_gr = []; }
+            $p_gr = array_map('intval', $p_gr);
+            $p_gr = array_values(array_intersect($p_gr, array_keys($tumGruplar)));
+            $eskiGr = json_decode((string)($p['allowed_user_groups'] ?? '[]'), true);
+            if (is_array($eskiGr)) {
+                foreach ($eskiGr as $eg) {
+                    if (is_numeric($eg) && !isset($tumGruplar[(int)$eg]) && $p_gr) { $p_gr[] = (int)$eg; }
+                }
+            }
+            $p_gr = array_values(array_unique($p_gr));
+            sort($p_gr);
+            $json_gr = json_encode($p_gr);   // [] = tüm gruplar
 
             $istenen[$p_name] = [
                 'price'    => $p_price,
@@ -122,17 +198,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'branches' => $p_branch,
                 'yil'      => $p_yil,
                 'modules'  => $json_mods,
+                'groups'   => $json_gr,
             ];
 
             $db->Update(
-                "UPDATE paket_ozellikleri SET price = ?, max_total_users = ?, max_branches = ?, yillik_indirim = ?, allowed_modules = ? WHERE plan_name = ?",
-                [$p_price, $p_max, $p_branch, $p_yil, $json_mods, $p_name]
+                "UPDATE paket_ozellikleri SET price = ?, max_total_users = ?, max_branches = ?, yillik_indirim = ?, allowed_modules = ?, allowed_user_groups = ? WHERE plan_name = ?",
+                [$p_price, $p_max, $p_branch, $p_yil, $json_mods, $json_gr, $p_name]
             );
         }
 
         // --- Dogrulama: gercekten yazildi mi? ---
         $hatalar = [];
-        $sonrasi = $db->getRowsAssoc("SELECT plan_name, price, max_total_users, max_branches, yillik_indirim, allowed_modules FROM paket_ozellikleri");
+        $sonrasi = $db->getRowsAssoc("SELECT plan_name, price, max_total_users, max_branches, yillik_indirim, allowed_modules, allowed_user_groups FROM paket_ozellikleri");
         foreach ($sonrasi as $row) {
             $ad = $row['plan_name'];
             if (!isset($istenen[$ad])) { continue; }
@@ -152,6 +229,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $kayitli = json_decode((string)$row['allowed_modules'], true);
             $beklMod = json_decode($bekl['modules'], true);
+            $kayitliGr = json_decode((string)($row['allowed_user_groups'] ?? '[]'), true);
+            $beklGr    = json_decode($bekl['groups'], true);
+            if (!is_array($kayitliGr)) { $kayitliGr = []; }
+            if (!is_array($beklGr))    { $beklGr = []; }
+            sort($kayitliGr); sort($beklGr);
+            if ($kayitliGr !== $beklGr) {
+                $hatalar[] = "{$ad}: izinli kullanici gruplari yazilamadi";
+            }
             if (!is_array($kayitli)) { $kayitli = []; }
             if (!is_array($beklMod)) { $beklMod = []; }
             sort($kayitli); sort($beklMod);
@@ -178,6 +263,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $plans = $db->getRowsAssoc("SELECT * FROM paket_ozellikleri ORDER BY price ASC");
+$ekLimitDeger = ['ek_kullanici_ucret_yillik' => '', 'ek_sube_ucret_yillik' => ''];
+foreach (($db->getRowsAssoc("SELECT setting_key, setting_value FROM sistem_ayarlari WHERE setting_key IN ('ek_kullanici_ucret_yillik','ek_sube_ucret_yillik')") ?: []) as $er) {
+    $ekLimitDeger[$er['setting_key']] = (string)$er['setting_value'];
+}
 ?>
 
 <div class="app-main flex-column flex-row-fluid" id="kt_app_main">
@@ -223,6 +312,32 @@ $plans = $db->getRowsAssoc("SELECT * FROM paket_ozellikleri ORDER BY price ASC")
                 </div>
                 <?php endif; ?>
 
+                <?php if ($modulKaynagi === 'yedek'): ?>
+                <div class="alert alert-warning bg-light-warning border-warning p-5 mb-10">
+                    <h4 class="fw-semibold text-warning">Modül listesi yedekten geliyor</h4>
+                    <span>app_modules tablosu okunamadı veya boş. Prolyn uygulaması da bu tablodan okur; önce Uygulama Modülleri ekranını kontrol edin. Kayıt yapmak güvenlidir: listede olmayan modüller silinmez.</span>
+                </div>
+                <?php endif; ?>
+                <?php
+                $bilinmeyen = [];
+                foreach ($plans as $pl) {
+                    $am = json_decode((string)($pl['allowed_modules'] ?? '[]'), true);
+                    foreach ((is_array($am) ? $am : []) as $mk) {
+                        if (is_string($mk) && !isset($allModules[$mk])) { $bilinmeyen[$pl['plan_name']][] = $mk; }
+                    }
+                }
+                if ($bilinmeyen): ?>
+                <div class="alert alert-info bg-light-info border-info p-5 mb-10">
+                    <h4 class="fw-semibold text-info">Matriste görünmeyen modüller var</h4>
+                    <span class="d-block mb-2">Aşağıdaki modüller paketlerde kayıtlı ama aktif modül listesinde yok (pasif yapılmış ya da silinmiş olabilir). Kaydettiğinizde silinmezler.</span>
+                    <ul class="mb-0">
+                        <?php foreach ($bilinmeyen as $pn => $mks): ?>
+                        <li><strong><?= htmlspecialchars($pn) ?></strong>: <?= htmlspecialchars(implode(', ', $mks)) ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endif; ?>
+
                 <?php if(!empty($_SESSION['plans_error'])): ?>
                 <div class="alert alert-danger bg-light-danger border-danger d-flex flex-column p-5 mb-10">
                     <h4 class="fw-semibold text-danger">Kaydedilemedi</h4>
@@ -239,7 +354,7 @@ $plans = $db->getRowsAssoc("SELECT * FROM paket_ozellikleri ORDER BY price ASC")
                     <i class="ki-duotone ki-shield-tick fs-2hx text-success me-4 mb-5 mb-sm-0"><span class="path1"></span><span class="path2"></span></i>
                     <div class="d-flex flex-column pe-0 pe-sm-10">
                         <h4 class="fw-semibold">Başarılı</h4>
-                        <span>Paket matrisi kaydedildi ve geri okunarak doğrulandı.</span>
+                        <span><?= ($_GET['success'] ?? '') === 'eklimit' ? 'Ek limit ücretleri kaydedildi ve geri okunarak doğrulandı.' : 'Paket matrisi kaydedildi ve geri okunarak doğrulandı.' ?></span>
                     </div>
                 </div>
                 <?php endif; ?>
@@ -299,6 +414,27 @@ $plans = $db->getRowsAssoc("SELECT * FROM paket_ozellikleri ORDER BY price ASC")
                                             <?php endforeach; ?>
                                         </tr>
 
+                                        <!-- İzinli Kullanıcı Grupları -->
+                                        <tr>
+                                            <td class="ps-4 fw-semibold text-gray-800">
+                                                İzinli Kullanıcı Grupları
+                                                <span class="text-muted fw-normal d-block" style="font-size:.8rem">Hiçbiri seçili değilse tüm gruplar açılabilir</span>
+                                            </td>
+                                            <?php foreach($plans as $plan):
+                                                $izinGr = json_decode((string)($plan['allowed_user_groups'] ?? '[]'), true);
+                                                if (!is_array($izinGr)) { $izinGr = []; }
+                                            ?>
+                                            <td>
+                                                <?php foreach ($tumGruplar as $gid => $gad): ?>
+                                                <div class="form-check form-check-custom form-check-solid mb-1">
+                                                    <input class="form-check-input" type="checkbox" id="gr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>" name="groups[<?= htmlspecialchars($plan['plan_name']) ?>][]" value="<?= $gid ?>" <?= in_array($gid, array_map('intval', $izinGr), true) ? 'checked' : '' ?>>
+                                                    <label class="form-check-label fs-7" for="gr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>"><?= htmlspecialchars($gad) ?></label>
+                                                </div>
+                                                <?php endforeach; ?>
+                                            </td>
+                                            <?php endforeach; ?>
+                                        </tr>
+
                                         <!-- Yıllık İndirim Satırı -->
                                         <tr>
                                             <td class="ps-4 fw-semibold text-gray-800">
@@ -352,6 +488,26 @@ $plans = $db->getRowsAssoc("SELECT * FROM paket_ozellikleri ORDER BY price ASC")
                                     Tüm Değişiklikleri Kaydet
                                 </button>
                             </div>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="card shadow-sm mt-10">
+                    <div class="card-header border-0 pt-6"><h3 class="card-title fw-bold">Limit Artışı (ek kullanıcı / ek şube)</h3></div>
+                    <div class="card-body pt-0">
+                        <p class="text-muted">Paket limiti aşıldığında alınan ek hak ücretleri. Yıllık, KDV dahil, TL. Boş veya 0 bırakılırsa fiyat sayfasında "Limit Artışı" bölümü gösterilmez. Sitede en geç 5 dakika içinde görünür.</p>
+                        <form method="POST" action="plans.php" class="row g-5 align-items-end">
+                            <?= csrfTokenField() ?>
+                            <input type="hidden" name="action" value="update_ek_limit">
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold" for="ek_kullanici_ucret_yillik">Ek kullanıcı (₺ / yıl)</label>
+                                <input type="text" inputmode="numeric" class="form-control" id="ek_kullanici_ucret_yillik" name="ek_kullanici_ucret_yillik" value="<?= htmlspecialchars($ekLimitDeger['ek_kullanici_ucret_yillik']) ?>" placeholder="örn. 3900">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold" for="ek_sube_ucret_yillik">Ek şube (₺ / yıl)</label>
+                                <input type="text" inputmode="numeric" class="form-control" id="ek_sube_ucret_yillik" name="ek_sube_ucret_yillik" value="<?= htmlspecialchars($ekLimitDeger['ek_sube_ucret_yillik']) ?>" placeholder="örn. 7900">
+                            </div>
+                            <div class="col-md-4"><button type="submit" class="btn btn-primary">Ücretleri Kaydet</button></div>
                         </form>
                     </div>
                 </div>

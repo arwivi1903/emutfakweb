@@ -21,6 +21,7 @@ if (isset($_SESSION['admin_id'])) {
 // Login mesajları
 $message = '';
 $messageType = '';
+$lockWait = 0; // rate-limit kalan saniye (geri sayım için)
 
 if (isset($_GET['islem'])) {
     $messages = [
@@ -37,6 +38,20 @@ if (isset($_GET['islem'])) {
     if (isset($messages[$_GET['islem']])) {
         $messageType = $messages[$_GET['islem']]['type'];
         $message = $messages[$_GET['islem']]['text'];
+        // Kilit mesajına kalan süreyi ekle (belirsiz "bir süre" yerine net süre)
+        if ($_GET['islem'] === 'rate_limit') {
+            $wait = admin_login_rate_limit_wait((int) prolynweb_env('ADMIN_LOGIN_RATE_LIMIT', 5));
+            if ($wait > 0) {
+                $lockWait = $wait;
+                $min = intdiv($wait, 60);
+                $sec = $wait % 60;
+                $message = 'Çok fazla başarısız deneme yapıldı. Lütfen '
+                    . ($min > 0 ? $min . ' dk ' : '') . $sec . ' sn sonra tekrar deneyin.';
+            } else {
+                $message = 'Deneme hakkınız yenilendi, tekrar giriş yapabilirsiniz.';
+                $messageType = 'success';
+            }
+        }
     }
 }
 ?>
@@ -112,7 +127,7 @@ if (isset($_GET['islem'])) {
                 <div class="alert alert-<?php echo htmlspecialchars($messageType); ?> mb-8" role="alert">
                     <div class="d-flex align-items-center">
                         <div class="flex-grow-1">
-                            <h4 class="mb-1 text-<?php echo htmlspecialchars($messageType); ?>"><?php echo htmlspecialchars($message); ?></h4>
+                            <h4 class="mb-1 text-<?php echo htmlspecialchars($messageType); ?>"<?php if ($lockWait > 0): ?> id="rateLimitMsg" data-wait="<?php echo (int) $lockWait; ?>"<?php endif; ?>><?php echo htmlspecialchars($message); ?></h4>
                         </div>
                     </div>
                 </div>
@@ -174,6 +189,29 @@ if (isset($_GET['islem'])) {
         });
     })();
     </script>
+<?php if ($lockWait > 0): ?>
+<script>
+// Rate-limit geri sayımı: süre dolunca mesajı yeniler
+(function () {
+    var el = document.getElementById('rateLimitMsg');
+    if (!el) return;
+    var end = Date.now() + parseInt(el.dataset.wait, 10) * 1000;
+    function tick() {
+        var left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+        if (left === 0) {
+            el.textContent = 'Deneme hakkınız yenilendi, tekrar giriş yapabilirsiniz.';
+            el.className = 'mb-1 text-success';
+            el.closest('.alert').className = 'alert alert-success mb-8';
+            return;
+        }
+        var m = Math.floor(left / 60), sn = left % 60;
+        el.textContent = 'Çok fazla başarısız deneme yapıldı. Lütfen ' + (m > 0 ? m + ' dk ' : '') + sn + ' sn sonra tekrar deneyin.';
+        setTimeout(tick, 1000);
+    }
+    tick();
+})();
+</script>
+<?php endif; ?>
 </body>
 
 </html>
