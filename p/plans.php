@@ -63,6 +63,7 @@ foreach ([
     'max_branches'    => "INT NOT NULL DEFAULT 0 COMMENT '0 = sinirsiz'",
     'yillik_indirim'  => "INT NOT NULL DEFAULT 10 COMMENT 'Yillik odemede uygulanacak indirim yuzdesi'",
     'allowed_user_groups' => "TEXT NULL COMMENT 'JSON: pakette acilabilecek kullanici grup ID listesi; bos = tum gruplar'",
+    'required_user_groups' => "TEXT NULL COMMENT 'JSON: pakette ZORUNLU kullanici grup ID listesi (or. Montaj Ustasi); bos = zorunlu yok'",
 ] as $kolon => $tanim) {
     try {
         $var = $db->getRowsAssoc("SHOW COLUMNS FROM paket_ozellikleri LIKE '{$kolon}'");
@@ -140,6 +141,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $yil_indirim  = $_POST['yillik_indirim'] ?? [];
         $modules      = $_POST['modules'] ?? [];
         $groups       = $_POST['groups'] ?? [];
+        $requiredPost = $_POST['required'] ?? [];
 
         /**
          * NOT: $db->Update() istisnalari yutup 0 dondurur. Eskiden bu blok
@@ -148,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
          * oldugunu saniyordu. Artik YAZDIKTAN SONRA GERI OKUYUP dogruluyoruz.
          */
         $istenen = [];
-        $all_plans = $db->getRowsAssoc("SELECT plan_name, allowed_modules, allowed_user_groups FROM paket_ozellikleri");
+        $all_plans = $db->getRowsAssoc("SELECT plan_name, allowed_modules, allowed_user_groups, required_user_groups FROM paket_ozellikleri");
         foreach($all_plans as $p) {
             $p_name   = $p['plan_name'];
             // Form açıkken eklenen/formda olmayan pakete DOKUNMA (eskiden fiyatı 0, modülleri boş yazılıyordu)
@@ -190,7 +192,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $p_gr = array_values(array_unique($p_gr));
             sort($p_gr);
-            $json_gr = json_encode($p_gr);   // [] = tüm gruplar
+            // Zorunlu gruplar: yalnızca bilinen numaralar; izinli liste doluysa zorunlu gruplar da izinli olmak zorunda
+            // (zorunlu ama açılamayan grup tutarsız ayardır) — bu yüzden izinli listeye eklenir.
+            $p_req = $requiredPost[$p_name] ?? [];
+            if (!is_array($p_req)) { $p_req = []; }
+            $p_req = array_values(array_unique(array_intersect(array_map('intval', $p_req), array_keys($tumGruplar))));
+            sort($p_req);
+            if ($p_gr) { $p_gr = array_values(array_unique(array_merge($p_gr, $p_req))); sort($p_gr); }
+            $json_gr  = json_encode($p_gr);   // [] = tüm gruplar
+            $json_req = json_encode($p_req);  // [] = zorunlu grup yok
 
             $istenen[$p_name] = [
                 'price'    => $p_price,
@@ -199,17 +209,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'yil'      => $p_yil,
                 'modules'  => $json_mods,
                 'groups'   => $json_gr,
+                'required' => $json_req,
             ];
 
             $db->Update(
-                "UPDATE paket_ozellikleri SET price = ?, max_total_users = ?, max_branches = ?, yillik_indirim = ?, allowed_modules = ?, allowed_user_groups = ? WHERE plan_name = ?",
-                [$p_price, $p_max, $p_branch, $p_yil, $json_mods, $json_gr, $p_name]
+                "UPDATE paket_ozellikleri SET price = ?, max_total_users = ?, max_branches = ?, yillik_indirim = ?, allowed_modules = ?, allowed_user_groups = ?, required_user_groups = ? WHERE plan_name = ?",
+                [$p_price, $p_max, $p_branch, $p_yil, $json_mods, $json_gr, $json_req, $p_name]
             );
         }
 
         // --- Dogrulama: gercekten yazildi mi? ---
         $hatalar = [];
-        $sonrasi = $db->getRowsAssoc("SELECT plan_name, price, max_total_users, max_branches, yillik_indirim, allowed_modules, allowed_user_groups FROM paket_ozellikleri");
+        $sonrasi = $db->getRowsAssoc("SELECT plan_name, price, max_total_users, max_branches, yillik_indirim, allowed_modules, allowed_user_groups, required_user_groups FROM paket_ozellikleri");
         foreach ($sonrasi as $row) {
             $ad = $row['plan_name'];
             if (!isset($istenen[$ad])) { continue; }
@@ -236,6 +247,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             sort($kayitliGr); sort($beklGr);
             if ($kayitliGr !== $beklGr) {
                 $hatalar[] = "{$ad}: izinli kullanici gruplari yazilamadi";
+            }
+            $kayitliReq = json_decode((string)($row['required_user_groups'] ?? '[]'), true);
+            $beklReq    = json_decode($bekl['required'], true);
+            if (!is_array($kayitliReq)) { $kayitliReq = []; }
+            if (!is_array($beklReq))    { $beklReq = []; }
+            sort($kayitliReq); sort($beklReq);
+            if ($kayitliReq !== $beklReq) {
+                $hatalar[] = "{$ad}: zorunlu kullanici gruplari yazilamadi";
             }
             if (!is_array($kayitli)) { $kayitli = []; }
             if (!is_array($beklMod)) { $beklMod = []; }
@@ -429,6 +448,27 @@ foreach (($db->getRowsAssoc("SELECT setting_key, setting_value FROM sistem_ayarl
                                                 <div class="form-check form-check-custom form-check-solid mb-1">
                                                     <input class="form-check-input" type="checkbox" id="gr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>" name="groups[<?= htmlspecialchars($plan['plan_name']) ?>][]" value="<?= $gid ?>" <?= in_array($gid, array_map('intval', $izinGr), true) ? 'checked' : '' ?>>
                                                     <label class="form-check-label fs-7" for="gr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>"><?= htmlspecialchars($gad) ?></label>
+                                                </div>
+                                                <?php endforeach; ?>
+                                            </td>
+                                            <?php endforeach; ?>
+                                        </tr>
+
+                                        <!-- Zorunlu Kullanıcı Grupları -->
+                                        <tr>
+                                            <td class="ps-4 fw-semibold text-gray-800">
+                                                Zorunlu Kullanıcı Grupları
+                                                <span class="text-muted fw-normal d-block" style="font-size:.8rem">Randevu/takvim için gerekli (ör. Montaj Ustası). Bu gruptan aktif kullanıcı yokken kalan hak yalnızca bu gruba açılır; tek aktif kullanıcı pasife alınamaz.</span>
+                                            </td>
+                                            <?php foreach($plans as $plan):
+                                                $zorGr = json_decode((string)($plan['required_user_groups'] ?? '[]'), true);
+                                                if (!is_array($zorGr)) { $zorGr = []; }
+                                            ?>
+                                            <td>
+                                                <?php foreach ($tumGruplar as $gid => $gad): ?>
+                                                <div class="form-check form-check-custom form-check-solid mb-1">
+                                                    <input class="form-check-input" type="checkbox" id="zr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>" name="required[<?= htmlspecialchars($plan['plan_name']) ?>][]" value="<?= $gid ?>" <?= in_array($gid, array_map('intval', $zorGr), true) ? 'checked' : '' ?>>
+                                                    <label class="form-check-label fs-7" for="zr_<?= htmlspecialchars($plan['plan_name']) ?>_<?= $gid ?>"><?= htmlspecialchars($gad) ?></label>
                                                 </div>
                                                 <?php endforeach; ?>
                                             </td>

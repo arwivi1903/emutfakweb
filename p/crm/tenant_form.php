@@ -320,7 +320,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
     // haritası vardı ve panelde girilen şube limitiyle çelişiyordu.
     $num_branches    = $branches_map[$plan_name] ?? 0;
 
-    $existing_sub = $db->getRowAssoc("SELECT subscription_id FROM abonelikler WHERE customer_id = ? ORDER BY subscription_id DESC LIMIT 1", [$customer_id]);
+    $existing_sub = $db->getRowAssoc("SELECT * FROM abonelikler WHERE customer_id = ? ORDER BY subscription_id DESC LIMIT 1", [$customer_id]);
 
     if ($subscription_type == 'trial') {
         // Deneme sürümü için fatura tutarı 0
@@ -362,6 +362,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
             $liste_tutari = $price_per_month * $months;
             $total_price  = round($liste_tutari * (1 - $yillik_indirim_yuzde / 100), 2);
+
+            /* ── EK HAK (ek kullanıcı / ek şube) BEDELİ ─────────────────
+               Tarihler DEĞİŞMİYORSA (yalnızca düzenleme) şimdiye kadar fiilen tahsil edilen
+               kıst tutarlar korunur; tarihler değişiyorsa (yenileme) mevcut ek hakların tüm
+               dönem bedeli yeniden eklenir. Ek haklar yenilemede otomatik devam eder.        */
+            if ($existing_sub && (int)($existing_sub['ek_kullanici'] ?? 0) + (int)($existing_sub['ek_sube'] ?? 0) > 0) {
+                require_once __DIR__ . '/../functions/ek_hak.php';
+                $ayniDonem = (substr((string)$existing_sub['start_date'], 0, 10) === substr((string)$sozlesme_baslangic_tarihi, 0, 10))
+                          && (substr((string)$existing_sub['end_date'], 0, 10) === substr((string)$sozlesme_bitis_tarihi, 0, 10));
+                if ($ayniDonem) {
+                    $ek_tutar = (float)$db->getColumn("SELECT COALESCE(SUM(tutar),0) FROM ek_hak_hareketleri WHERE subscription_id = ?", [$existing_sub['subscription_id']]);
+                } else {
+                    $ek_tutar = ek_hak_yillik_tutar((int)$existing_sub['ek_kullanici'], (int)$existing_sub['ek_sube'], ek_hak_ucretleri($db), $months);
+                }
+                $total_price = round($total_price + $ek_tutar, 2);
+            }
 
             if ($existing_sub) {
                 $db->Update("

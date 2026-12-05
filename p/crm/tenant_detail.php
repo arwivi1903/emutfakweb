@@ -309,6 +309,7 @@ $active_tab = $_GET['tab'] ?? 'info';
                                     <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#kt_modal_upgrade_package">
                                         <i class="ki-duotone ki-delivery fs-2"><span class="path1"></span><span class="path2"></span><span class="path3"></span></i> Paket Değiştir
                                     </button>
+                                    <a href="crm/ek_hak.php?id=<?php echo (int)$tenant_id; ?>" class="btn btn-sm btn-light-primary ms-2">Ek Hak (Kullanıcı / Şube)</a>
                                     <?php endif; ?>
                                 </div>
                             </div>
