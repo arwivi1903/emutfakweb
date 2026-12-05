@@ -65,6 +65,8 @@ $sbMenu = [
         ['href' => 'crm/tenants.php', 'baslik' => 'Firma Listesi'],
         ['href' => 'crm/feature_usage.php', 'baslik' => 'Özellik Kullanımı'],
         ['href' => 'crm/tenant_detail.php', 'baslik' => '', 'gizli' => true],
+        ['href' => 'crm/tenant_panel.php', 'baslik' => '', 'gizli' => true],
+        ['href' => 'crm/tenant_onay.php', 'baslik' => '', 'gizli' => true],
     ]],
     ['baslik' => 'Abonelikler', 'ikon' => ['calendar-tick', 6], 'alt' => [
         ['href' => 'crm/subscriptions.php', 'baslik' => 'Abonelik Listesi'],
@@ -141,7 +143,7 @@ $sbIzin = [
     'crm/leads.php' => ['manage_leads', 'manage_tenants'],
     'crm/lead_detail.php' => ['manage_leads', 'manage_tenants'],
     'crm/lead_import.php' => 'manage_tenants', 'crm/lead_templates.php' => 'manage_tenants',
-    'crm/tenants.php' => 'manage_tenants', 'crm/tenant_detail.php' => 'manage_tenants',
+    'crm/tenants.php' => 'manage_tenants', 'crm/tenant_detail.php' => 'manage_tenants', 'crm/tenant_panel.php' => 'manage_tenants', 'crm/tenant_onay.php' => 'manage_tenants',
     'crm/feature_usage.php' => 'manage_subscriptions', 'crm/subscriptions.php' => 'manage_subscriptions',
     'crm/subscription_history.php' => 'manage_subscriptions', 'crm/coupons.php' => 'manage_subscriptions',
     'crm/tickets.php' => 'manage_support', 'crm/announcements.php' => 'manage_settings',
